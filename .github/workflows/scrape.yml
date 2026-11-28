@@ -20,4 +20,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SCRAPE_LEVELS: junior,mid,senior
+          # TheProtocol.it sits behind a Cloudflare challenge for datacenter IPs (403 on every
+          # runner), so it is scraped locally: notebooks/scrape_theprotocol_to_neon.ipynb
+          SCRAPE_SOURCES: justjoinit,nofluffjobs
           LOG_FILE: ${{ runner.temp }}/app.log

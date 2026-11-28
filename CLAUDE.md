@@ -10,7 +10,7 @@ Streamlit multi-page web app (Python 3.13) for Polish IT job-market analysis: sc
 
 ## Deployment (production)
 
-The public demo runs on free tiers, on purpose: **Streamlit Community Cloud** (deploys `main`, secrets `DATABASE_URL` with Neon `-pooler` host and `ADMIN_KEY`), **Neon** Postgres, and **GitHub Actions** cron (`.github/workflows/scrape.yml` → `python -m scrapers.run_once`). The `scraper-scheduler` service exists only in Docker Compose. Railway was tried and dropped. Both the app and Neon cold-start after idling, and the team wakes the demo manually before presenting.
+The public demo runs on free tiers, on purpose: **Streamlit Community Cloud** (deploys `main`, secrets `DATABASE_URL` with Neon `-pooler` host and `ADMIN_KEY`), **Neon** Postgres, and **GitHub Actions** cron (`.github/workflows/scrape.yml` → `python -m scrapers.run_once`). The cron sets `SCRAPE_SOURCES=justjoinit,nofluffjobs`: TheProtocol.it gets a Cloudflare challenge (403) from every datacenter IP (headers and `curl_cffi` TLS impersonation don't help), so it is scraped by hand from a home machine with `notebooks/scrape_theprotocol_to_neon.ipynb` (reads `NEON_DATABASE_URL` from `.env`, calls `run_scrape_job("local", ..., sources=["theprotocolit"], db=...)`; see `docs/specs/SPEC-07`). It must run at least every ~3 weeks, or the 30-day retention prunes those offers. The `scraper-scheduler` service exists only in Docker Compose. Railway was tried and dropped. Both the app and Neon cold-start after idling, and the team wakes the demo manually before presenting.
 
 ## Running the app locally
 
@@ -39,7 +39,6 @@ There is no Alembic. `DatabaseHandler.create_tables()` (`Base.metadata.create_al
 
 - Lint/format with ruff (`ruff.toml`, line length 100; dev dependency in `requirements-dev.txt`). A PostToolUse hook (`.claude/hooks/ruff_format.py`) runs `ruff check --fix` + `ruff format` on every edited `.py` file — so an import added before its first usage gets removed as unused (F401). Add the usage first, or import and use it in the same edit. Many pre-existing long lines (E501) remain; don't mass-fix them unasked.
 - There are no unit tests. Verify pages headlessly with Streamlit's `AppTest` inside the app container, e.g. `docker exec radarmikro-nisz-streamlit-app-1 python -c "from streamlit.testing.v1 import AppTest; at=AppTest.from_file('pages/2_Konkurencja.py', default_timeout=180); at.run(); print(at.exception)"`. Sidebar widgets are reachable as `at.sidebar.selectbox[i]` / `at.sidebar.slider[i]`; selectboxes with `format_func` need `select_index`, not `set_value`.
-- **Ignore `.vscode/tasks.json`** — its "Run Tests" task calls a non-existent `tests/` dir, and its "Database Shell" task uses a wrong service/db name.
 
 ## Data model and analysis conventions
 
@@ -51,7 +50,7 @@ These encode fixes for real data problems — keep them when touching scrapers o
 - **Experience level on candidate pages**: Radar, Weryfikacja and ROI render `utils.ui.level_selector()` (default Junior, persisted across pages via a non-widget session-state key) and read data through `DatabaseHandler.get_level_market_data(typ, tuple(poziomy))`, not the all-levels `get_cached_market_data`. Entry-level selections (`is_entry_level`) use lower niche-size slider defaults. `Dla Firm` keeps its own level multiselect (default all three levels).
 - **Niche score** (`docs/specs/SPEC-03`): `level_niche_metrics` adds `Udzial_Ofert_Poziomu` (share of a tech's offers at the selected levels). `_filter_viable_niches` adds `Wynik_Niszy`, the mean percentile of openness, median pay and ad-age percentile (hiring difficulty), and sorts reliable niches (`Wiarygodna`: n ≥ `NICHE_RELIABLE_N` = 10) first, then by score. A component that is constant (openness when all levels are selected) or missing is skipped. Apply the `n` filter **before** `_filter_viable_niches`, so the score ranks only the niches that are shown.
 - **Statistics**: always report n; flag estimates with fewer than 10 observations; prefer medians with bootstrap CIs; per-technology observations share offers (not independent), so treat borderline p-values with caution. `Liczba_Ofert_Z_Widelkami` is the n behind a niche median.
-- **ROI calculator**: payback uses the monthly surplus over the user's living cost (entered manually, kept in session state); bootcamp data lives in the `bootcamp_data` table, managed from the admin panel's "Bootcampy" tab (the notebook is only an optional initial import).
+- **ROI calculator**: payback uses the monthly surplus over the user's living cost (entered manually, kept in session state); bootcamp data lives in the `bootcamp_data` table, managed from the admin panel's "Bootcampy" tab.
 
 ## Code conventions
 

@@ -39,3 +39,4 @@ użytkownicy (mierzeni formularzem opinii).
 | [SPEC-04](SPEC-04-feedback.md) | Formularz opinii | - |
 | [SPEC-05](SPEC-05-docs.md) | Aktualna dokumentacja | 01-04 |
 | [SPEC-06](SPEC-06-bootcamp-import.md) | Import bootcampów odczytuje kwoty zapisane jako tekst | - |
+| [SPEC-07](SPEC-07-theprotocol-local.md) | Lokalny scraping TheProtocol.it (Cloudflare blokuje GitHub Actions) | - |

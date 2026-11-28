@@ -2,7 +2,7 @@
 -r requirements.txt
 ruff
 
-# Jupyter for notebooks/ (exploration, optional initial bootcamp import)
+# Jupyter for notebooks/scrape_theprotocol_to_neon.ipynb (local TheProtocol.it scrape)
 jupyter
 ipykernel
 ipywidgets
