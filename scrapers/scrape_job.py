@@ -30,18 +30,29 @@ class ScrapeResult:
     error: str | None = None
 
 
-def run_scrape_job(trigger: str, experience_levels: str) -> ScrapeResult:
+def run_scrape_job(
+    trigger: str,
+    experience_levels: str,
+    sources: list[str] | None = None,
+    db: DatabaseHandler | None = None,
+) -> ScrapeResult:
     """
-    Scrape all sources for the given levels and save the results.
+    Scrape the selected sources for the given levels and save the results.
 
     Args:
-        trigger (str): "auto" (scheduler) or "manual" (admin panel).
+        trigger (str): "auto" (scheduler/cron), "manual" (admin panel) or "local"
+            (the TheProtocol notebook run from a home machine).
         experience_levels (str): Comma-separated levels, e.g. "junior,mid,senior".
+        sources (list[str] | None): Scrapers to run; None takes `Settings.SCRAPE_SOURCES`
+            (empty means all sources).
+        db (DatabaseHandler | None): Target database; None uses `Settings.DATABASE_URL`.
 
     Returns:
         ScrapeResult: Status of the run; "skipped" if another run is in progress.
     """
-    db = DatabaseHandler()
+    if sources is None:
+        sources = [s.strip() for s in Settings.SCRAPE_SOURCES.split(",") if s.strip()]
+    db = db or DatabaseHandler()
     db.create_tables()
 
     # The lock lives as long as this connection, so keep it open for the whole run.
@@ -58,14 +69,18 @@ def run_scrape_job(trigger: str, experience_levels: str) -> ScrapeResult:
         run_id = db.start_scrape_run(trigger, experience_levels)
         logger.info("Scrape run %s started (%s, levels=%s)", run_id, trigger, experience_levels)
         try:
-            jobs = ScraperManager().run_all(experience_levels=experience_levels)
+            jobs = ScraperManager().run_all(experience_levels=experience_levels, sources=sources)
             saved = db.save_jobs(jobs) if jobs else 0
             db.finish_scrape_run(run_id, "success", saved_count=saved)
             logger.info("Scrape run %s finished: %s postings saved", run_id, saved)
             # Only prune after a successful run, so a broken scrape never wipes the data.
             if saved and Settings.SCRAPE_RETENTION_DAYS > 0:
                 pruned = db.delete_stale_jobs(timedelta(days=Settings.SCRAPE_RETENTION_DAYS))
-                logger.info("Pruned %s postings not seen for %s days", pruned, Settings.SCRAPE_RETENTION_DAYS)
+                logger.info(
+                    "Pruned %s postings not seen for %s days",
+                    pruned,
+                    Settings.SCRAPE_RETENTION_DAYS,
+                )
             return ScrapeResult(status="success", saved_count=saved)
         except Exception as e:
             db.finish_scrape_run(run_id, "failed", error=str(e))

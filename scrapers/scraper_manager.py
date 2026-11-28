@@ -20,20 +20,33 @@ class ScraperManager:
             "nofluffjobs": NoFluffJobs,
         }
 
-    def run_all(self, experience_levels: str = "junior,mid,senior") -> list[dict[str, Any]]:
+    def run_all(
+        self, experience_levels: str = "junior,mid,senior", sources: list[str] | None = None
+    ) -> list[dict[str, Any]]:
         """
-        Runs all registered scrapers and aggregates their results.
+        Runs the registered scrapers and aggregates their results.
 
         Args:
             experience_levels: Comma-separated experience levels to filter by
                 (default: "junior,mid,senior"). Allowed values: trainee, junior, mid, senior.
+            sources: Names of the scrapers to run (e.g. ["theprotocolit"]); None or an
+                empty list runs all of them.
 
         Returns:
-            List of all job offers collected from all scrapers.
+            List of all job offers collected from the selected scrapers.
+
+        Raises:
+            ValueError: If a source name is not registered.
         """
+        unknown = set(sources or []) - set(self._scrapers)
+        if unknown:
+            raise ValueError(f"Nie znaleziono scrapera dla źródła: {', '.join(sorted(unknown))}")
+
         all_results = []
 
         for name, scraper_class in self._scrapers.items():
+            if sources and name not in sources:
+                continue
             logger.info(f"Starting scraper for: {name}")
             instance = scraper_class()
             data = instance.run(experience_levels=experience_levels)

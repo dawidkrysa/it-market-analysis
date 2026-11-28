@@ -45,6 +45,8 @@ Every scrape — from the admin panel, the `scraper-scheduler` service or the CI
 - `python -m scrapers.scheduler` — long-running loop (the `scraper-scheduler` compose service), every `SCRAPE_INTERVAL_HOURS`.
 - `python -m scrapers.run_once` — a single run that exits (used by the GitHub Actions cron).
 
+`SCRAPE_SOURCES` limits a run to selected scrapers (empty = all). The cron sets it to `justjoinit,nofluffjobs`, because TheProtocol.it is scraped locally — see [TheProtocol.it: local scraping](#theprotocolit-local-scraping).
+
 ### Data conventions
 
 - Salaries are kept separately per contract form: employment contract (UoP, gross monthly), B2B (net monthly) and hourly rates. Analyses never mix them — pick one with the **"Typ wynagrodzenia"** selector. Only PLN amounts are kept and implausible values are dropped.
@@ -102,14 +104,15 @@ A **"Twoja opinia"** form in the sidebar of every page asks whether the app help
 ├── docs/specs/             # Project goal, key decisions and small feature specs
 ├── .github/workflows/
 │   └── scrape.yml           # Scheduled scraping into the production database
-├── examples/                # Sample input data (raw API responses, cost of living, bootcamps)
-├── notebooks/               # Exploratory notebooks (EDA, CSV-to-Postgres import)
+├── examples/                # Sample input data (raw API responses, bootcamps)
+├── notebooks/
+│   └── scrape_theprotocol_to_neon.ipynb  # Local TheProtocol.it scrape into production Neon
 ├── logs/                    # Application logs (not version-controlled)
 ├── Dockerfile
 ├── docker-compose.yml        # Standard profile: app + db + scraper-scheduler
 ├── docker-compose.dev.yml    # Development profile (hot-reload, DEBUG_MODE)
 ├── requirements.txt          # Runtime dependencies
-├── requirements-dev.txt      # Dev tooling (ruff, notebooks)
+├── requirements-dev.txt      # Dev tooling (ruff, Jupyter for the local scrape notebook)
 ├── ruff.toml
 └── README.md
 ```
@@ -147,8 +150,10 @@ The database starts empty — run a scrape (see below) to fill it.
 | `ADMIN_KEY` | yes | Password for the admin panel |
 | `SCRAPE_INTERVAL_HOURS` | no | Hours between automatic scrapes in `scraper-scheduler` (default `24`, `0` disables) |
 | `SCRAPE_LEVELS` | no | Seniority levels to scrape (default `junior,mid,senior`) |
+| `SCRAPE_SOURCES` | no | Comma-separated scrapers to run (`justjoinit`, `nofluffjobs`, `theprotocolit`); empty = all |
 | `SCRAPE_RETENTION_DAYS` | no | Delete postings not seen for this many days (default `30`, `0` keeps all) |
 | `DATABASE_URL` | hosting only | Full connection string, used instead of the `POSTGRES_*` variables outside docker-compose |
+| `NEON_DATABASE_URL` | local notebook only | Production Neon connection string (host **without** `-pooler`) for `notebooks/scrape_theprotocol_to_neon.ipynb` |
 
 ### A note on `ADMIN_KEY`
 
@@ -201,7 +206,8 @@ The public instance runs entirely on free tiers:
 |---|---|---|
 | App | [Streamlit Community Cloud](https://share.streamlit.io) | Deploys from the `main` branch (`app.py`, Python 3.13). Sleeps after inactivity and wakes up on the next visit. |
 | Database | [Neon](https://neon.tech) (PostgreSQL, Frankfurt) | Free 0.5 GB; the 30-day retention keeps the data well below that. |
-| Scraping | GitHub Actions ([`scrape.yml`](.github/workflows/scrape.yml)) | Runs `python -m scrapers.run_once` at 04:00 UTC on every 3rd day of the month, or on demand via **Actions → Scrape job postings → Run workflow**. |
+| Scraping | GitHub Actions ([`scrape.yml`](.github/workflows/scrape.yml)) | Runs `python -m scrapers.run_once` for JustJoin.it and NoFluffJobs at 04:00 UTC on every 3rd day of the month, or on demand via **Actions → Scrape job postings → Run workflow**. |
+| Scraping (TheProtocol.it) | Local notebook ([`scrape_theprotocol_to_neon.ipynb`](notebooks/scrape_theprotocol_to_neon.ipynb)) | Run by hand from a home machine, at least every ~3 weeks — see below. |
 
 Every push to `main` is deployed automatically, so new work goes through a feature branch first.
 
@@ -217,9 +223,18 @@ Free tiers were chosen on purpose, to show the whole pipeline can run at zero co
 
 Both strings need `?sslmode=require`. Streamlit Cloud exposes top-level secrets as environment variables, so `config/settings.py` reads them like any other setting.
 
+### TheProtocol.it: local scraping
+
+TheProtocol.it sits behind Cloudflare, which answers requests from datacenter IPs — including GitHub Actions runners — with a JavaScript challenge and `403 Forbidden`. Neither full browser headers nor TLS fingerprint impersonation (`curl_cffi`) get past it, while the same scraper works unchanged from a home connection. So the cron skips this source and it is scraped locally:
+
+1. Put the production Neon connection string (host **without** `-pooler`) into `.env` as `NEON_DATABASE_URL`.
+2. Install the dev dependencies (`pip install -r requirements-dev.txt`) and run all cells of `notebooks/scrape_theprotocol_to_neon.ipynb`.
+
+The notebook calls the same `run_scrape_job()` as the cron (run log, lock, upsert, retention) with `sources=["theprotocolit"]` and trigger `local`. Run it **at least every ~3 weeks**: the cron deletes postings not seen for `SCRAPE_RETENTION_DAYS` (30), so TheProtocol offers would otherwise disappear. Details: [SPEC-07](docs/specs/SPEC-07-theprotocol-local.md).
+
 ### Known limitations
 
-- **TheProtocol.it returns `403` to GitHub Actions runners** (datacenter IPs are blocked), so the production database currently holds offers from JustJoin.it and NoFluffJobs only. Tracked in [#9](https://github.com/dawidkrysa/it-market-analysis/issues/9).
+- TheProtocol.it data is only as fresh as the last local notebook run (see above).
 - Streamlit Community Cloud can't switch the branch of an existing app — to deploy from another branch, delete the app and create it again (copy the secrets first).
 
 ## Database management
