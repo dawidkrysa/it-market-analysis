@@ -245,6 +245,10 @@ def __normalize_company_name(name: str) -> str:
     return name
 
 
+# Public name for analyses that group offers by employer (e.g. clustered standard errors).
+normalize_company_name = __normalize_company_name
+
+
 def _aggregate_niche_metrics(df: pd.DataFrame) -> pd.DataFrame:
     """
     Aggregate job data grouping by specific technologies to calculate niche KPIs.

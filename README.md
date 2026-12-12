@@ -69,6 +69,10 @@ Job portals don't publish how many candidates apply, so candidate competition ca
 
 **Limitations.** A long-running ad may also mean high requirements or an "always open" recruitment rather than a shortage. Offers listing several technologies feed several niches at once, so per-technology observations aren't independent. The ad-age percentile is computed per portal across all levels, so a level's hiring difficulty is relative to the whole portal. Treat the ranking as a lead to investigate, not a recommendation. The same caveats apply to the correlation tests on the Statistical Verification page.
 
+### Statistical Verification: hypotheses H1–H9
+
+Besides H1 (rare technologies pay more) and H2 (hard-to-fill technologies pay more), the page shows 95% confidence intervals for every correlation, repeats H1/H2 per experience level (Simpson's paradox check), maps the Spearman correlations between technology traits, and tests seven more hypotheses: junior openness vs junior pay (H3), stack breadth (H4), rarity vs hiring difficulty (H5), big recruiters (H6), Warsaw (H7), the B2B premium by level (H8) and range width vs rarity (H9). Offer-level questions use a log-pay regression controlling for level and portal, with standard errors clustered by employer, and report the effect in percent. A summary table applies the Holm correction for testing many hypotheses at once. Details: [SPEC-08](docs/specs/SPEC-08-extra-hypotheses.md).
+
 ## User feedback
 
 A **"Twoja opinia"** form in the sidebar of every page asks whether the app helped with a decision (yes / partly / no), who the user is (candidate / company / other) and for an optional comment. Answers go to the `feedback` table, together with the page title, and are shown in the admin panel's **Opinie** tab. Spam protection: one submission per browser session, no submissions within the first 10 seconds of a session, at most 30 submissions per hour globally, and comments capped at 1000 characters.

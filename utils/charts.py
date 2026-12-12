@@ -22,6 +22,7 @@ class Palette:
     neutral: str  # de-emphasised marks (e.g. unreliable estimates)
     categorical: tuple[str, ...]  # fixed-order slots for multi-series charts
     sequential: tuple[str, ...]  # single-hue ramp for magnitude, light -> dark
+    diverging: tuple[str, str, str]  # negative pole, neutral grey midpoint, positive pole
 
 
 LIGHT = Palette(
@@ -30,6 +31,7 @@ LIGHT = Palette(
     neutral="#c3c2b7",
     categorical=("#2a78d6", "#eb6834", "#1baf7a"),
     sequential=("#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"),
+    diverging=("#ec4647", "#efefef", "#2a78d6"),
 )
 DARK = Palette(
     accent="#3987e5",
@@ -37,6 +39,7 @@ DARK = Palette(
     neutral="#52514e",
     categorical=("#3987e5", "#d95926", "#199e70"),
     sequential=("#0d366b", "#184f95", "#256abf", "#3987e5", "#6da7ec", "#9ec5f4", "#cde2fb"),
+    diverging=("#eb6263", "#383838", "#3987e5"),
 )
 
 
