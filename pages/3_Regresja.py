@@ -16,6 +16,7 @@ from utils.charts import palette
 from utils.db_handler import DatabaseHandler
 from utils.ui import (
     available_levels,
+    insight_box,
     is_entry_level,
     level_selector,
     levels_label,
@@ -38,13 +39,15 @@ with st.expander("Słowniczek pojęć statystycznych (Rozwiń, jeśli potrzebuje
       * Wartość blisko **1** oznacza, że gdy rośnie jedna rzecz, rośnie też druga (np. więcej ofert = wyższa płaca).
       * Wartość blisko **-1** oznacza, że gdy jedna rośnie, druga maleje (np. więcej ofert = niższa płaca).
       * Wartość blisko **0** to brak związku.
-    * **Wartość p (p-value):** Prawdopodobieństwo, że nasz wynik to tylko zbieg okoliczności (szum w danych).
-      * **p < 0.05** oznacza, że mamy mniej niż 5% szans na przypadek. Uznajemy wtedy wynik za **istotny statystycznie** (prawdziwy trend).
+    * **Wartość p (p-value):** Odpowiada na pytanie: jak zaskakujący byłby taki (albo jeszcze silniejszy) związek, gdyby w rzeczywistości żadnego związku nie było.
+      * Mała wartość p oznacza, że wynik trudno wytłumaczyć samym przypadkowym szumem w danych. Przy **p < 0.05** nazywamy wynik **istotnym statystycznie**.
+      * Wartość p **nie jest** prawdopodobieństwem, że wynik jest przypadkiem, ani że hipoteza jest prawdziwa. Nie mówi też, czy związek jest duży: o sile związku mówi sama korelacja.
     * **Test Spearmana / Kendalla:** Dwa różne wzory matematyczne do liczenia korelacji. Używamy ich, ponieważ zarobki w IT nie rosną idealnie "od linijki", a te testy świetnie radzą sobie z takimi danymi.
     * **Regresja OLS:** Dopasowuje linię prostą (y = a + b·x) do danych metodą najmniejszych kwadratów. Współczynnik **b (nachylenie)** mówi, o ile zmienia się wynagrodzenie przy wzroście x o 1 jednostkę.
     * **R² (R-kwadrat):** Odsetek (0-1) zmienności wynagrodzeń, który model wyjaśnia samym x. Blisko 1 = model dobrze pasuje, blisko 0 = x prawie nic nie tłumaczy.
     * **Skośność:** Mówi, czy rozkład danych jest symetryczny. Dodatnia = ogon wartości wysokich (nieliczne bardzo drogie oferty ciągną średnią w górę), ujemna = odwrotnie.
     * **Kurtoza:** Mówi o "grubości ogonów" rozkładu względem rozkładu normalnego. Wysoka wartość = więcej skrajnych wartości odstających niż w typowym rozkładzie.
+    * **Korelacja to nie przyczynowość:** nawet istotny związek nie mówi, że jedna rzecz powoduje drugą. Obie mogą zależeć od czegoś trzeciego, np. od poziomu doświadczenia albo portalu.
     """)
 
 
@@ -195,7 +198,27 @@ def get_significance_label(p_value: float) -> str:
         return "Silnie istotna (p < 0.01)"
     if p_value < 0.05:
         return "Istotna statystycznie (p < 0.05)"
-    return "Nieistotna (przypadek)"
+    return "Nieistotna (nie odróżnia się od szumu)"
+
+
+def strength_label(rho: float) -> str:
+    """
+    Describe the strength of a rank correlation in plain words.
+
+    Args:
+        rho (float): Correlation coefficient (-1..1).
+
+    Returns:
+        str: "praktycznie żaden", "słaby", "umiarkowany" or "silny".
+    """
+    size = abs(rho)
+    if size < 0.1:
+        return "praktycznie żaden"
+    if size < 0.3:
+        return "słaby"
+    if size < 0.5:
+        return "umiarkowany"
+    return "silny"
 
 
 def fit_ols(x: pd.Series, y: pd.Series) -> dict:
@@ -275,6 +298,27 @@ kendall_off, kendall_off_p = stats.kendalltau(
     correlation_data["Liczba_Ofert"], correlation_data["Mediana_Zarobkow"]
 )
 
+if spearman_off_p >= 0.05:
+    h1_takeaway = (
+        "Nie da się go odróżnić od przypadkowych wahań, więc **sama rzadkość technologii nie "
+        "zapowiada wyższej pensji**. Więcej mówi konkretna technologia, poziom i forma umowy."
+    )
+elif spearman_off < 0:
+    h1_takeaway = (
+        "Rzadsze technologie płacą tu wyraźnie lepiej. To argument za szukaniem niszy, ale nie "
+        "dowód, że to sama rzadkość podnosi płace."
+    )
+else:
+    h1_takeaway = (
+        "Lepiej płacą raczej technologie **popularne**, więc nisza sama w sobie nie daje premii "
+        "płacowej."
+    )
+insight_box(
+    f"Na poziomach **{levels_label(poziomy)}** związek między liczbą ofert a medianą płac jest "
+    f"**{strength_label(spearman_off)}** (ρ = {spearman_off:.2f}, "
+    f"liczba technologii: {len(correlation_data)}). {h1_takeaway}"
+)
+
 col1, col2 = st.columns(2)
 with col1:
     st.metric(
@@ -343,15 +387,15 @@ st.plotly_chart(fig1, width="stretch")
 if spearman_off_p < 0.05:
     if spearman_off < 0:
         st.success(
-            "**Wniosek (Potwierdzenie hipotezy):** Statystyka wykazuje ujemną korelację. Mniej popularne technologie (nisze) faktycznie oferują wyższe wynagrodzenia w badanej próbie."
+            "**Wniosek: dane są zgodne z hipotezą.** Korelacja jest ujemna i istotna: w badanej próbie mniej popularne technologie (nisze) mają wyższe mediany wynagrodzeń. To związek, nie dowód przyczyny."
         )
     else:
         st.warning(
-            "**Wniosek (Odrzucenie hipotezy):** Statystyka wykazuje dodatnią korelację. To technologie z największą liczbą ofert płacą najlepiej, co przeczy założeniom błękitnego oceanu."
+            "**Wniosek: dane są niezgodne z hipotezą.** Korelacja jest dodatnia i istotna: w badanej próbie lepiej płacą technologie z większą liczbą ofert, odwrotnie niż zakłada błękitny ocean."
         )
 else:
     st.info(
-        "**Wniosek (Brak dowodów):** Obecne dane nie wykazują statystycznego związku między tym, jak rzadka jest technologia, a tym, ile się w niej zarabia (wynik może być dziełem przypadku)."
+        "**Wniosek: brak dowodów na związek.** Obecne dane nie pokazują związku między tym, jak rzadka jest technologia, a tym, ile się w niej zarabia, którego nie dałoby się wytłumaczyć przypadkowymi wahaniami."
     )
 
 # ==========================================
@@ -374,6 +418,27 @@ kendall_time, kendall_time_p = stats.kendalltau(
     correlation_data["Wzgledny_Wiek_Ogloszen"], correlation_data["Mediana_Zarobkow"]
 )
 
+if spearman_time_p >= 0.05:
+    h2_takeaway = (
+        "Nie da się go odróżnić od przypadkowych wahań: **to, że ogłoszenia z danej technologii "
+        "wiszą dłużej, nie zapowiada wyższej pensji**."
+    )
+elif spearman_time > 0:
+    h2_takeaway = (
+        "Technologie z dłużej wiszącymi ogłoszeniami oferują tu wyższe płace. To zgodne z "
+        "niedoborem kandydatów, ale długie ogłoszenie może też oznaczać wysokie wymagania."
+    )
+else:
+    h2_takeaway = (
+        "Technologie z dłużej wiszącymi ogłoszeniami oferują tu niższe płace, czyli dobrze "
+        "płatne oferty zwykle szybciej znikają z rynku."
+    )
+insight_box(
+    f"Związek między tym, jak długo (względnie) wiszą ogłoszenia, a medianą płac jest "
+    f"**{strength_label(spearman_time)}** (ρ = {spearman_time:.2f}, "
+    f"liczba technologii: {len(correlation_data)}). {h2_takeaway}"
+)
+
 col3, col4 = st.columns(2)
 with col3:
     st.metric(
@@ -388,9 +453,7 @@ with col4:
     )
 
 # Fit and display an OLS regression model
-ols_time = fit_ols(
-    correlation_data["Wzgledny_Wiek_Ogloszen"], correlation_data["Mediana_Zarobkow"]
-)
+ols_time = fit_ols(correlation_data["Wzgledny_Wiek_Ogloszen"], correlation_data["Mediana_Zarobkow"])
 col3b, col4b, col5b = st.columns(3)
 with col3b:
     st.metric(
@@ -439,13 +502,13 @@ st.plotly_chart(fig2, width="stretch")
 if spearman_time_p < 0.05:
     if spearman_time > 0:
         st.success(
-            "**Wniosek (Potwierdzenie hipotezy):** Statystyka wykazuje dodatnią korelację. Oferty, które najtrudniej obsadzić (wiszą najdłużej), faktycznie próbują kusić wyższymi stawkami."
+            "**Wniosek: dane są zgodne z hipotezą.** Korelacja jest dodatnia i istotna: technologie, których ogłoszenia wiszą dłużej, mają wyższe mediany wynagrodzeń. To związek, nie dowód, że pracodawcy podnoszą stawki z powodu trudnej rekrutacji."
         )
     else:
         st.warning(
-            "**Wniosek (Odrzucenie hipotezy):** Statystyka wykazuje ujemną korelację. Oferty z najwyższymi stawkami znikają z rynku najszybciej (są błyskawicznie obsadzane)."
+            "**Wniosek: dane są niezgodne z hipotezą.** Korelacja jest ujemna i istotna: technologie z wyższymi medianami mają ogłoszenia, które krócej wiszą na rynku."
         )
 else:
     st.info(
-        "**Wniosek (Brak dowodów):** Nie ma mocnych dowodów na to, że czas aktywności oferty ma matematyczny związek z wysokością proponowanego w niej wynagrodzenia."
+        "**Wniosek: brak dowodów na związek.** Dane nie pokazują związku między względnym wiekiem ogłoszeń a wysokością wynagrodzeń, którego nie dałoby się wytłumaczyć przypadkowymi wahaniami."
     )

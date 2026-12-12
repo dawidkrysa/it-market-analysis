@@ -198,6 +198,21 @@ def feedback_form(page_title: str | None) -> None:
         st.rerun()
 
 
+def insight_box(text: str, title: str = "Co to znaczy w praktyce") -> None:
+    """
+    Render a plain-language takeaway above the technical details of a page section.
+
+    Meant for readers without a statistics background: one or two sentences saying what
+    the numbers mean for a decision, with the key figure and its n.
+
+    Args:
+        text (str): Markdown body of the takeaway.
+        title (str): Bold heading shown before the text.
+    """
+    with st.container(border=True):
+        st.markdown(f":material/lightbulb: **{title}**\n\n{text}")
+
+
 def levels_label(levels: Iterable[str]) -> str:
     """
     Format selected levels for captions, e.g. "Junior, Mid".
