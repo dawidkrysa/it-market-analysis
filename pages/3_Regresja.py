@@ -14,14 +14,14 @@ import streamlit as st
 from scipy import stats
 
 from utils.charts import palette
-from utils.db_handler import DatabaseHandler
+from utils.db_handler import SALARY_TYPE_COLUMNS, DatabaseHandler
 from utils.hypotheses import (
     MAX_TECH_COUNT,
     MIN_GROUP_N,
     TOP_RECRUITERS,
     HypothesisRow,
     b2b_premium_by_level,
-    big_recruiter_effect,
+    employer_size_effect,
     offer_features,
     openness_vs_junior_pay,
     per_level_correlations,
@@ -31,6 +31,7 @@ from utils.hypotheses import (
     stack_breadth,
     summarize,
     top_recruiters,
+    transparency_vs_pay,
     warsaw_effect,
 )
 from utils.stats import (
@@ -153,9 +154,9 @@ if jest_stawka_godzinowa:
         "Maksymalna mediana (PLN/h)",
         100,
         1000,
-        400,
+        1000,
         50,
-        help="Odrzuca pojedyncze oferty z kosmicznymi stawkami, które fałszują trend ogólny.",
+        help="Domyślnie bez ucinania. Ucinanie po medianie płac obcina zmienną objaśnianą, co zaniża korelacje - używaj świadomie, np. do sprawdzenia wpływu skrajnych technologii.",
     )
 else:
     min_salary = st.sidebar.slider(
@@ -169,10 +170,10 @@ else:
     max_salary = st.sidebar.slider(
         "Maksymalna mediana (PLN)",
         10000,
-        50000,
-        20000,
+        100000,
+        100000,
         1000,
-        help="Odrzuca pojedyncze oferty dyrektorskie z kosmicznymi stawkami, które fałszują trend ogólny.",
+        help="Domyślnie bez ucinania. Ucinanie po medianie płac obcina zmienną objaśnianą, co zaniża korelacje - używaj świadomie, np. do sprawdzenia wpływu skrajnych technologii.",
     )
 
 # --- Data Retrieval and Filtering ---
@@ -715,17 +716,48 @@ else:
         width="stretch",
         hide_index=True,
     )
-    significant = [
-        LEVEL_LABELS[row.Poziom] for row in by_level.itertuples() if row.H1 and row.H1.p < 0.05
-    ]
-    insight_box(
-        "W żadnym poziomie osobno liczba ofert technologii nie wiąże się istotnie z płacą, więc "
-        "wniosek z sekcji 1 nie wynika z mieszania poziomów."
-        if not significant
-        else f"Istotny związek liczby ofert z płacą pojawia się na poziomach: "
-        f"**{', '.join(significant)}**. Porównaj kierunek (znak ρ) z wynikiem łącznym z sekcji 1. "
-        "Różne znaki oznaczają, że wynik łączny miesza efekty poziomów."
-    )
+
+    def significant_levels(col: str, sign: int) -> list[str]:
+        """Levels where hypothesis `col` is significant with the given sign of rho."""
+        return [
+            LEVEL_LABELS[row.Poziom]
+            for row in by_level.itertuples()
+            if getattr(row, col)
+            and getattr(row, col).p < 0.05
+            and np.sign(getattr(row, col).rho) == sign
+        ]
+
+    notes = []
+    h1_pos, h1_neg = significant_levels("H1", 1), significant_levels("H1", -1)
+    if not h1_pos and not h1_neg:
+        notes.append(
+            "**H1:** na żadnym poziomie liczba ofert technologii nie wiąże się istotnie z płacą, "
+            "więc wniosek z sekcji 1 nie wynika z mieszania poziomów."
+        )
+    else:
+        notes.append(
+            f"**H1:** istotny związek liczby ofert z płacą jest dodatni na poziomach: "
+            f"{', '.join(h1_pos) or 'żadnym'}, ujemny na: {', '.join(h1_neg) or 'żadnym'}."
+        )
+    h2_pos, h2_neg = significant_levels("H2", 1), significant_levels("H2", -1)
+    if h2_pos and h2_neg:
+        notes.append(
+            f"**H2 zmienia znak:** dłużej wiszące ogłoszenia wiążą się z wyższą płacą na poziomie "
+            f"**{', '.join(h2_pos)}**, a z niższą na poziomie **{', '.join(h2_neg)}**. To dwa "
+            "znane mechanizmy długiego wakatu. Ogłoszenie wisi, bo brakuje kandydatów (wtedy "
+            "pracodawcy płacą więcej), albo dlatego, że stawka jest poniżej rynku (wtedy płaca "
+            "jest niższa). Na różnych poziomach przeważa inny mechanizm, więc łączny wynik "
+            "z sekcji 2 je uśrednia."
+        )
+    elif h2_pos or h2_neg:
+        direction = "wyższą" if h2_pos else "niższą"
+        notes.append(
+            f"**H2:** dłużej wiszące ogłoszenia wiążą się z {direction} płacą na poziomie "
+            f"{', '.join(h2_pos or h2_neg)}; na pozostałych związek jest nieistotny."
+        )
+    else:
+        notes.append("**H2:** na żadnym poziomie związek nie jest istotny.")
+    insight_box("\n\n".join(notes))
 
 # ==========================================
 # ANALYSIS 4: Correlation matrix of technology traits
@@ -775,7 +807,7 @@ else:
 st.markdown("---")
 st.header("5. Dodatkowe hipotezy")
 st.markdown(
-    "Siedem kolejnych pytań o rynek. Pytania o **technologie** testujemy korelacją Spearmana "
+    "Osiem kolejnych pytań o rynek. Pytania o **technologie** testujemy korelacją Spearmana "
     "(jedna obserwacja = jedna technologia), a pytania o **pojedyncze oferty** regresją z kontrolą "
     "poziomu i portalu (jedna obserwacja = jedna oferta). Każdy wynik ma 95% przedział ufności: "
     "zakres wiarygodnych wartości efektu. Werdykty w zakładkach dotyczą pojedynczego testu, a "
@@ -791,6 +823,7 @@ tabs = st.tabs(
         "H7: Warszawa",
         "H8: premia B2B",
         "H9: szerokość widełek",
+        "H10: widełki a płaca",
     ]
 )
 
@@ -940,25 +973,32 @@ with tabs[2]:
 with tabs[3]:
     recruiters = top_recruiters(df_all)
     st.markdown(
-        f"**H6: Najwięksi rekruterzy płacą inaczej niż pozostali.** {TOP_RECRUITERS} firm z "
-        "największą liczbą ofert, głównie outsourcing i body leasing, odpowiada za dużą część "
-        "rynku. Dla firmy to pytanie, z kim konkuruje o kandydatów."
+        "**H6: Więksi pracodawcy płacą więcej.** W ekonomii pracy to znana „premia za wielkość "
+        "firmy”. Wielkość mierzymy liczbą ofert firmy na rynku (skala rekrutacji, nie liczba "
+        "pracowników). Na rynku dominują firmy outsourcingowe i body leasingowe, więc dla firmy to "
+        "też pytanie, z kim konkuruje o kandydatów."
     )
-    h6, h6_table = big_recruiter_effect(offers, recruiters)
+    h6, h6_table = employer_size_effect(offers, df_all, recruiters)
     effect_block(
         h6,
-        f"Oferty {TOP_RECRUITERS} największych rekruterów",
-        0,
+        "Oferty firmy o dwa razy większej liczbie ogłoszeń",
+        1,
         {
-            "zgodne": "Najwięksi gracze mają inny poziom stawek niż reszta rynku, więc benchmark "
-            "warto porównywać z nimi osobno.",
-            "odwrotne": "",
-            "brak": "Najwięksi rekruterzy płacą podobnie do reszty rynku: różnica nie odróżnia się "
-            "od szumu.",
+            "zgodne": "Większe firmy płacą więcej, więc mniejsza firma musi nadrabiać innymi "
+            "argumentami (projekt, elastyczność, stabilność).",
+            "odwrotne": "Większe firmy płacą **mniej**, więc mniejsze mogą wygrywać kandydatów "
+            "stawką.",
+            "brak": "Wielkość firmy nie przekłada się wyraźnie na stawki: duzi rekruterzy płacą "
+            "podobnie do reszty rynku.",
         },
     )
-    add_effect_row("H6", "Najwięksi rekruterzy płacą inaczej niż pozostali", 0, h6)
-    st.caption(EFFECT_METHOD + RAW_MEDIANS_NOTE)
+    add_effect_row("H6", "Więksi pracodawcy płacą więcej", 1, h6)
+    st.caption(
+        EFFECT_METHOD
+        + " Wielkość firmy wchodzi jako log₂ liczby ofert, więc efekt dotyczy podwojenia "
+        f"wielkości. Tabela niżej porównuje surowe mediany {TOP_RECRUITERS} największych "
+        "rekruterów (tak) z resztą rynku (nie)."
+    )
     if not h6_table.empty:
         st.dataframe(level_table(h6_table), width="stretch", hide_index=True)
     with st.expander("Lista największych rekruterów"):
@@ -987,11 +1027,43 @@ with tabs[4]:
     if not h7_table.empty:
         st.dataframe(level_table(h7_table), width="stretch", hide_index=True)
 
+    st.markdown("**Czy premia warszawska zależy od formy zatrudnienia?**")
+    by_type = []
+    for typ in SALARY_TYPE_COLUMNS:
+        raw_t, ex_t, _ = DatabaseHandler.get_level_market_data(typ, tuple(poziomy))
+        eff = warsaw_effect(offer_features(raw_t, ex_t))[0] if not raw_t.empty else None
+        by_type.append((typ, eff))
+    st.dataframe(
+        pd.DataFrame(
+            {
+                "Forma zatrudnienia": [t for t, _ in by_type],
+                "Premia Warszawy [95% CI]": [fmt_effect(e) for _, e in by_type],
+                "p": [fmt_p(e.p) if e else "-" for _, e in by_type],
+                "Ofert": [e.n if e else 0 for _, e in by_type],
+            }
+        ),
+        width="stretch",
+        hide_index=True,
+    )
+    with_premium = [t for t, e in by_type if e and e.p < 0.05 and e.pct > 0]
+    without = [t for t, e in by_type if e and e.p >= 0.05]
+    if with_premium and without:
+        insight_box(
+            f"Warszawa płaci więcej przy: **{', '.join(with_premium)}**, ale nie przy: "
+            f"**{', '.join(without)}**. To zgodne z tym, że etat to lokalny rynek pracy (koszty "
+            "życia, konkurencja lokalnych pracodawców), a kontrakty B2B i stawki godzinowe "
+            "częściej dotyczą pracy zdalnej dla firm z całego kraju, gdzie lokalizacja mniej "
+            "znaczy. Firma spoza Warszawy, która zatrudnia na B2B, nie musi więc dopłacać do "
+            "stawek warszawskich."
+        )
+
 with tabs[5]:
     st.markdown(
         "**H8: Premia za B2B rośnie z poziomem doświadczenia.** Porównujemy tylko oferty, które "
-        "podają oba warianty, więc to stosunek dwóch stawek za tę samą pracę. Liczone dla "
-        "poziomów Junior, Mid i Senior, niezależnie od filtrów w panelu bocznym."
+        "podają oba warianty, więc to stosunek dwóch stawek za tę samą pracę. Pomijamy oferty z "
+        "**identycznymi kwotami** dla UoP i B2B: to zwykle jedne widełki wpisane dwa razy, a nie "
+        "przemyślana stawka B2B. Liczone dla poziomów Junior, Mid i Senior, niezależnie od "
+        "filtrów w panelu bocznym."
     )
     h8_table, h8 = b2b_premium_by_level(df_all)
     corr_block(
@@ -1016,8 +1088,11 @@ with tabs[5]:
             y="Mediana_Stosunku",
             error_y=plot["ci_high"] - plot["Mediana_Stosunku"],
             error_y_minus=plot["Mediana_Stosunku"] - plot["ci_low"],
-            hover_data={"n": True},
-            labels={"Mediana_Stosunku": "Mediana stosunku B2B netto / UoP brutto"},
+            hover_data={"n": True, "Identyczne_pct": ":.0f"},
+            labels={
+                "Mediana_Stosunku": "Mediana stosunku B2B netto / UoP brutto",
+                "Identyczne_pct": "Pominięte: identyczne kwoty (%)",
+            },
             color_discrete_sequence=[pal.accent],
         )
         fig.update_traces(marker=dict(size=12))
@@ -1028,6 +1103,12 @@ with tabs[5]:
             "że B2B netto jest o 20% wyższe niż UoP brutto. Nie jest to czysty zysk: B2B netto "
             "to kwota przed ZUS i podatkiem, bez płatnego urlopu."
         )
+        identical = ", ".join(
+            f"{LEVEL_LABELS[r.Poziom]} {r.Identyczne_pct:.0f}%"
+            for r in h8_table.itertuples()
+            if pd.notna(r.Identyczne_pct)
+        )
+        st.caption(f"Odsetek ofert z identycznymi kwotami UoP i B2B (pominiętych): {identical}.")
 
 with tabs[6]:
     st.markdown(
@@ -1063,6 +1144,46 @@ with tabs[6]:
         )
         fig.update_traces(marker=dict(size=10, opacity=0.7))
         st.plotly_chart(fig, width="stretch")
+
+with tabs[7]:
+    st.markdown(
+        "**H10: Lepiej płatne technologie rzadziej podają widełki.** To pytanie o jakość samych "
+        "danych. Jeśli firmy płacące najwięcej częściej ukrywają stawki, to mediany najlepiej "
+        "płatnych technologii opierają się na mniej reprezentatywnej części ofert (błąd doboru). "
+        "Ekonomicznie: ukrywanie stawki wzmacnia pozycję negocjacyjną pracodawcy."
+    )
+    h10 = transparency_vs_pay(correlation_data)
+    corr_block(
+        h10,
+        "Związek między odsetkiem ofert z widełkami a medianą płac technologii",
+        -1,
+        {
+            "zgodne": "Im lepiej płatna technologia, tym rzadziej jej ogłoszenia podają widełki. "
+            "Mediany dla najlepiej płatnych technologii mogą więc być mniej pewne, niż wskazuje "
+            "samo n.",
+            "odwrotne": "Lepiej płatne technologie **częściej** podają widełki: wysoka stawka "
+            "jest argumentem, którym firmy chętnie się chwalą.",
+            "brak": "Odsetek ofert z widełkami nie zależy wyraźnie od poziomu płac, więc "
+            "selekcja ofert jawnych nie wypacza mocno porównań między technologiami.",
+        },
+        "technologii",
+    )
+    add_corr_row("H10", "Lepiej płatne technologie rzadziej podają widełki", -1, h10, "technologii")
+    fig = px.scatter(
+        correlation_data,
+        x="Procent_Ofert_Z_Widelkami",
+        y="Mediana_Zarobkow",
+        hover_name="Technologia_Pojedyncza",
+        hover_data={"Liczba_Ofert_Z_Widelkami": True},
+        labels={
+            "Procent_Ofert_Z_Widelkami": "Odsetek ofert z widełkami (%)",
+            "Mediana_Zarobkow": f"Mediana płac ({jednostka_label})",
+            "Liczba_Ofert_Z_Widelkami": "n z widełkami",
+        },
+        color_discrete_sequence=[pal.accent],
+    )
+    fig.update_traces(marker=dict(size=10, opacity=0.7))
+    st.plotly_chart(fig, width="stretch")
 
 # ==========================================
 # ANALYSIS 6: Summary with a multiple-testing correction
