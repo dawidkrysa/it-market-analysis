@@ -40,3 +40,4 @@ użytkownicy (mierzeni formularzem opinii).
 | [SPEC-05](SPEC-05-docs.md) | Aktualna dokumentacja | 01-04 |
 | [SPEC-06](SPEC-06-bootcamp-import.md) | Import bootcampów odczytuje kwoty zapisane jako tekst | - |
 | [SPEC-07](SPEC-07-theprotocol-local.md) | Lokalny scraping TheProtocol.it (Cloudflare blokuje GitHub Actions) | - |
+| [SPEC-08](SPEC-08-extra-hypotheses.md) | Dodatkowe hipotezy H3–H9, przedziały ufności dla ρ, macierz korelacji, korekta Holma | - |

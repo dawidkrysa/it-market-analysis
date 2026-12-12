@@ -15,6 +15,7 @@ from utils.charts import palette
 from utils.db_handler import DatabaseHandler
 from utils.ui import (
     available_levels,
+    insight_box,
     is_entry_level,
     level_selector,
     levels_label,
@@ -229,6 +230,32 @@ else:
         st.warning(
             f"{len(low_quality_niches)} z {len(df_niches)} nisz ma niską transparentność płacową (<25%). Ich mediany mogą być zawyżone."
         )
+
+    leader = df_niches.iloc[0]
+    leader_n = int(leader["Liczba_Ofert_Z_Widelkami"])
+    reliability_note = (
+        ""
+        if leader_n >= RELIABLE_N
+        else f" Uwaga: mediana lidera opiera się tylko na {leader_n} ofertach z widełkami."
+    )
+    leader_median = f"{leader['Mediana_Zarobkow']:,.0f}".replace(",", " ")
+    leader_score = (
+        f"wynik {leader['Wynik_Niszy']:.0f}/100, " if pd.notna(leader["Wynik_Niszy"]) else ""
+    )
+    # Openness is constant (100%) when all levels are selected and is left out of the score.
+    components = (
+        "płacy i trudności obsadzenia"
+        if df_niches["Udzial_Ofert_Poziomu"].nunique() <= 1
+        else "otwartości na Twój poziom, płacy i trudności obsadzenia"
+    )
+    insight_box(
+        f"Na poziomach **{levels_label(poziomy)}** najlepsze połączenie {components} daje **{leader['Technologia_Pojedyncza']}** "
+        f"({leader_score}mediana {leader_median} {unit_label}, n = {leader_n})."
+        + reliability_note
+        + " Traktuj ranking jako listę kandydatów do sprawdzenia, a nie gotową rekomendację: "
+        "przewaga najlepszych nisz nad popularnymi technologiami bywa niewielka, więc porównaj "
+        "przedziały ufności na wykresie Top 15."
+    )
 
     st.markdown("---")
     st.subheader("Mapa Nisz: popyt vs wynagrodzenie")
