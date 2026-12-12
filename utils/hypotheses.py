@@ -252,22 +252,33 @@ def median_by_flag(offers: pd.DataFrame, flag: str) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def big_recruiter_effect(
-    offers: pd.DataFrame, recruiters: list[str]
+def employer_size_effect(
+    offers: pd.DataFrame, df_all: pd.DataFrame, recruiters: list[str]
 ) -> tuple[EffectResult | None, pd.DataFrame]:
     """
-    H6: the largest employers (mostly outsourcing / body leasing) pay differently.
+    H6: bigger employers pay more (the employer-size wage premium).
+
+    Size is the employer's number of offers on the whole market (a proxy for hiring
+    volume, not headcount), entered as log2, so the effect reads "per doubling of size".
+    A continuous measure is used instead of a top-k flag: with only k flagged employers,
+    clustered standard errors would rest on k clusters and be unreliable.
 
     Args:
         offers (pd.DataFrame): Output of `offer_features` (selected levels).
-        recruiters (list[str]): Normalized names of the big recruiters.
+        df_all (pd.DataFrame): All offers, used to measure employer size.
+        recruiters (list[str]): Normalized names of the biggest recruiters, for the
+            descriptive "top vs rest" table.
 
     Returns:
-        tuple: Pay effect of being a big recruiter (controls: level, portal) and the
-            per-level median table.
+        tuple: Pay effect per doubling of employer size (controls: level, portal) and the
+            per-level median table for the biggest recruiters vs the rest.
     """
-    data = offers.assign(Duzy_Rekruter=offers["Firma_Norm"].isin(recruiters).astype(int))
-    effect = log_pay_effect(data, "Duzy_Rekruter", ["Poziom", "Source"], "Firma_Norm")
+    size = df_all["Firma"].map(normalize_company_name).value_counts()
+    data = offers.assign(
+        Log2_Wielkosc=np.log2(offers["Firma_Norm"].map(size)),
+        Duzy_Rekruter=offers["Firma_Norm"].isin(recruiters).astype(int),
+    )
+    effect = log_pay_effect(data, "Log2_Wielkosc", ["Poziom", "Source"], "Firma_Norm")
     return effect, median_by_flag(data, "Duzy_Rekruter")
 
 
@@ -300,14 +311,18 @@ def b2b_premium_by_level(df_all: pd.DataFrame) -> tuple[pd.DataFrame, CorrResult
     H8: the B2B premium over an employment contract grows with seniority.
 
     Uses only offers quoting both a UoP and a B2B range, so the ratio compares two
-    variants of the same job.
+    variants of the same job. Offers quoting the very same amounts for both (ratio 1.0)
+    are left out of the medians and the test: on real data they are about a quarter of
+    the pairs and over half at junior level, and look like one range typed twice rather
+    than a B2B rate, so they would manufacture a "premium grows with level" trend.
 
     Args:
         df_all (pd.DataFrame): All offers with the raw type-specific salary columns.
 
     Returns:
-        tuple: Per-level table (Poziom, n, Mediana_Stosunku, ci_low, ci_high) and the
-            Spearman correlation between level (ordinal) and the B2B/UoP ratio.
+        tuple: Per-level table (Poziom, n, Identyczne_pct, Mediana_Stosunku, ci_low,
+            ci_high) and the Spearman correlation between level (ordinal) and the B2B/UoP
+            ratio, both without identical-amount offers.
     """
     uop = _plausible_midpoint(
         df_all, "Wynagrodzenie UoP Od", "Wynagrodzenie UoP Do", "UoP (brutto)"
@@ -315,20 +330,24 @@ def b2b_premium_by_level(df_all: pd.DataFrame) -> tuple[pd.DataFrame, CorrResult
     b2b = _plausible_midpoint(df_all, "Wynagrodzenie B2B Od", "Wynagrodzenie B2B Do", "B2B (netto)")
     data = pd.DataFrame({"Poziom": df_all["Poziom"].astype(str), "Stosunek": b2b / uop}).dropna()
     data = data[data["Poziom"].isin(["JUNIOR", "MID", "SENIOR"])]
+    data = data.assign(Identyczne=np.isclose(data["Stosunek"], 1.0, atol=1e-3))
     rows = []
     for level in ("JUNIOR", "MID", "SENIOR"):
-        ratios = data.loc[data["Poziom"] == level, "Stosunek"].to_numpy()
+        at_level = data[data["Poziom"] == level]
+        ratios = at_level.loc[~at_level["Identyczne"], "Stosunek"].to_numpy()
         low, high = bootstrap_median_ci(ratios)
         rows.append(
             {
                 "Poziom": level,
                 "n": len(ratios),
+                "Identyczne_pct": at_level["Identyczne"].mean() * 100 if len(at_level) else np.nan,
                 "Mediana_Stosunku": float(np.median(ratios)) if len(ratios) else np.nan,
                 "ci_low": low,
                 "ci_high": high,
             }
         )
-    corr = spearman_ci(data["Poziom"].map(LEVEL_RANK), data["Stosunek"])
+    distinct = data[~data["Identyczne"]]
+    corr = spearman_ci(distinct["Poziom"].map(LEVEL_RANK), distinct["Stosunek"])
     return pd.DataFrame(rows), corr
 
 
@@ -361,6 +380,22 @@ def range_width_vs_rarity(
     )
     out = niches.assign(Szerokosc_Widelek=niches["Technologia_Pojedyncza"].map(per_tech))
     return out, spearman_ci(out["Liczba_Ofert"], out["Szerokosc_Widelek"])
+
+
+def transparency_vs_pay(niches: pd.DataFrame) -> CorrResult | None:
+    """
+    H10: better-paid technologies disclose salary ranges less often.
+
+    If true, medians of the best-paid technologies rest on a less representative subset
+    of offers (selection bias in the salary statistics).
+
+    Args:
+        niches (pd.DataFrame): One row per technology.
+
+    Returns:
+        CorrResult | None: Spearman correlation of the disclosure rate and the median.
+    """
+    return spearman_ci(niches["Procent_Ofert_Z_Widelkami"], niches["Mediana_Zarobkow"])
 
 
 # ---------------------------------------------------------------------------
