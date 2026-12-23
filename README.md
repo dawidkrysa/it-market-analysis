@@ -2,10 +2,18 @@
 
 **Interactive analysis of information asymmetry in the Polish IT job market.** A Streamlit application that mines job postings scraped from industry portals to help candidates decide **what to learn, how much to ask for and whether a bootcamp pays off**, and to show employers **what the competition offers and how to hire better** — with statistical checks on whether the "niche premium" is real.
 
-Built as part of the **Projekt Semestralny II** university course and kept as a portfolio project open to further development.
+Built as part of the **Projekt Semestralny II** university course and kept as a portfolio project.
 **Team:** Dawid Krysa (lead, development), Wojciech Pomarkiewicz, Wiktor Daniel, Krzysztof Krajewski (economic analysis and review)
 
-**Success criteria:** a working public demo, statistically defensible conclusions, and real users (measured with the in-app feedback form). Goals, key decisions and the pre-defence specs are recorded in [`docs/specs/`](docs/specs/README.md).
+**Success criteria:** a working public demo, statistically defensible conclusions, and real users (measured with the in-app feedback form). Goals, key decisions and the feature specs are recorded in [`docs/specs/`](docs/specs/README.md).
+
+## Project status
+
+**Completed.** The project was defended in December 2026 and is no longer actively developed. The code on `main` is the final version described in this README and in [`docs/specs/`](docs/specs/README.md).
+
+- The public demo stays online, and the GitHub Actions cron keeps refreshing JustJoin.it and NoFluffJobs data.
+- TheProtocol.it is no longer scraped regularly (it needs a manual local run, see [below](#theprotocolit-local-scraping)). Its offers drop out of the database 30 days after the last run, and from then on the app shows data from the other two portals only.
+- The repository is open to further development. New work would start on a feature branch with a small spec in `docs/specs/`.
 
 ## Business context
 
@@ -238,7 +246,7 @@ The notebook calls the same `run_scrape_job()` as the cron (run log, lock, upser
 
 ### Known limitations
 
-- TheProtocol.it data is only as fresh as the last local notebook run (see above).
+- TheProtocol.it data is only as fresh as the last local notebook run (see above). Since the project was completed the notebook isn't run on a schedule, so these offers expire under the 30-day retention.
 - Streamlit Community Cloud can't switch the branch of an existing app — to deploy from another branch, delete the app and create it again (copy the secrets first).
 
 ## Database management
