@@ -1,7 +1,10 @@
-# Specyfikacje przed obroną
+# Specyfikacje projektu
 
-Małe, niezależnie wdrażane specyfikacje ustalone w wywiadzie 2026-11-05.
-Obrona projektu semestralnego: przed ok. 2026-12-05.
+Małe, niezależnie wdrażane specyfikacje ustalone w wywiadzie 2026-11-05 i wdrożone przed obroną.
+
+**Status:** projekt obroniony w grudniu 2026 i zakończony. Wszystkie specyfikacje poniżej są
+wdrożone na `main` i opisują stan końcowy aplikacji. Ewentualny dalszy rozwój zaczyna się od
+nowej specyfikacji `SPEC-NN-*.md`.
 
 ## Cel projektu
 
